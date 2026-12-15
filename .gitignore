@@ -1,0 +1,16 @@
+# Environment secrets
+.env
+**/.env
+.env.*
+!**/.env.example
+
+# Python virtual environments & bytecode
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Node dependencies (future frontend phases)
+node_modules/
+**/node_modules/
