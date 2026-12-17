@@ -57,3 +57,31 @@ export function checkHackathonEligibility(hackathon, userCollege) {
     message: `Not eligible — this hackathon is limited to ${required || "a specific college"}, while your account lists ${mine || "another college"}.`,
   };
 }
+
+const SKILL_ALIASES = {
+  reactjs: "react",
+  "react.js": "react",
+  nextjs: "next.js",
+  next: "next.js",
+  nodejs: "node",
+  "node.js": "node",
+  js: "javascript",
+  ts: "typescript",
+  py: "python",
+  postgres: "postgresql",
+  psql: "postgresql",
+  tailwind: "tailwind css",
+  tailwindcss: "tailwind css",
+  sklearn: "scikit-learn",
+  "scikit learn": "scikit-learn",
+  "ui / ux": "ui/ux",
+  "ui ux": "ui/ux",
+  "ux/ui": "ui/ux",
+  vscode: "vs code",
+};
+
+export function normalizeSkillLabel(raw) {
+  const cleaned = String(raw || "").trim().replace(/\s+/g, " ").toLowerCase();
+  if (!cleaned) return "";
+  return SKILL_ALIASES[cleaned] || cleaned;
+}

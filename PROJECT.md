@@ -10,7 +10,8 @@ We are building TeamUp incrementally in phases. **Never build features belonging
 - **Phase 2 (Complete):** Phone + PIN authentication (`PyJWT` + `bcrypt`), account lockout, `/profile/me` upsert/read, public `/hackathons` endpoints, CORS for Vite (`localhost:5173` / `127.0.0.1:5173`), shared vocabulary in `backend/constants.py`, and `pytest` integration suite.
 - **Phase 3 (Complete):** React + Vite + Tailwind CSS shell in `/frontend`, landing page with SVG mascot, 5-step onboarding wizard with atomic signup, login page, and protected `/home` placeholder.
 - **Phase 4 (Complete):** Shared logged-in `AppLayout` navigation shell, `/profile` view & edit page with completeness bar and backend 422 field error mapping, `/hackathons` card grid with filtering and deadline sorting, `/hackathons/:id` detail view with eligibility check & roles table, `/hackathons/:id/team` coming-soon placeholder, and updated `/home` summary dashboard.
-- **Later Phases (Do Not Build Yet):** Teammate matching, applications/invites endpoints and UI, Kanban team builder, and AI features.
+- **Phase 5 (Complete):** Pure Python eligibility filter & role-coverage matching engine (`backend/matching/`), authenticated endpoints (`/eligibility`, `/candidates`, `/suggest-team`), matching `pytest` suite, and `/hackathons/:id/team` suggested-team & ranked-candidates UI.
+- **Later Phases (Do Not Build Yet):** Applications/invites workflows, Kanban team builder, and AI/agent integration.
 
 ## Stack
 
@@ -201,6 +202,94 @@ All errors return JSON in the shape `{"detail": "..."}`.
   ```
 - **Errors:** `404` `{"detail": "Hackathon not found"}`
 
+### `GET /hackathons/{id}/eligibility`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** None
+- **Response (`200 OK`):**
+  ```json
+  {
+    "hackathon_id": 5,
+    "eligible": false,
+    "reason": "This hackathon is restricted to NIT Surathkal students (your account lists IIT Bombay)."
+  }
+  ```
+- **Errors:** `401` if unauthenticated, `404` `{"detail": "Hackathon not found"}`.
+
+### `GET /hackathons/{id}/candidates?role=<optional>&limit=20`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Query Params:** `role` (optional role name, case-insensitive), `limit` (1–100, default `20`).
+- **Privacy:** Candidate objects expose only `id`, `name`, `college`, `skills`, `tools`, `role_wanted`, `working_style`, `github_url`, `bio` (never `phone` or `pin_hash`).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "hackathon_id": 5,
+    "role_filter": null,
+    "candidates": [
+      {
+        "user": {"id": 22, "name": "Diya Mock", "college": "NIT Surathkal", "skills": ["Python"], "tools": ["Docker"], "role_wanted": "Backend Developer", "working_style": "Structured planner & communicator", "github_url": "...", "bio": "..."},
+        "role_id": 10,
+        "role_name": "Backend Developer",
+        "skills_needed": ["Node.js", "PostgreSQL", "Docker"],
+        "score": 0.6667,
+        "components": {"skill_overlap": 0.3333, "role_preference": 1, "availability_ok": 1, "matched_skills": ["docker"], "matched_tools": []},
+        "reason": "Covers docker for Backend Developer; wants this role; available for the full 36-hour sprint."
+      }
+    ],
+    "excluded": [
+      {"id": 21, "name": "Aarav Demo", "college": "IIT Bombay", "reason": "Restricted to NIT Surathkal (student is from IIT Bombay)"}
+    ]
+  }
+  ```
+- **Errors:** `401` if unauthenticated, `403` if the requester is ineligible, `404` if hackathon or requested `role` is not found.
+
+### `GET /hackathons/{id}/suggest-team`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** None
+- **Response (`200 OK`):**
+  ```json
+  {
+    "hackathon_id": 4,
+    "hackathon_name": "Smart Campus AI Hack 2027",
+    "team_size": 4,
+    "team_size_min": 3,
+    "team_size_max": 4,
+    "roles_needed_total": 5,
+    "roles_covered_total": 4,
+    "coverage_percent": 80,
+    "warning": null,
+    "members": [
+      {
+        "user": {"id": 99, "name": "...", "college": "...", "skills": [], "tools": [], "role_wanted": "...", "working_style": "...", "github_url": null, "bio": null},
+        "is_requester": true,
+        "role_id": 1,
+        "role_name": "Backend Developer",
+        "skills_needed": ["Python", "FastAPI", "PostgreSQL"],
+        "score": 1.0,
+        "components": {"skill_overlap": 1.0, "role_preference": 1, "availability_ok": 1, "matched_skills": ["python", "fastapi", "postgresql"], "matched_tools": []},
+        "reason": "..."
+      }
+    ],
+    "uncovered_roles": [
+      {"role_id": 5, "role_name": "Pitch & Product Lead", "skills_needed": ["Pitching", "Product Strategy", "Storytelling"], "needed": 1, "filled": 0, "reason": "Team size cap (4) reached"}
+    ]
+  }
+  ```
+- **Errors:** `401` if unauthenticated, `403` if the requester is ineligible, `404` `{"detail": "Hackathon not found"}`.
+
+## Matching Design (`backend/matching/`)
+
+Pure Python deterministic matching with no LLM calls:
+
+- **"Committed to a team" definition:** A user is treated as already committed to a team for a hackathon if they have an `Invite` for that hackathon with `status = 'accepted'` (as either `from_user_id` or `to_user_id`), OR an `Application` for that hackathon with `status IN ('team_formed', 'applied', 'result')`.
+- **Hard eligibility filters (`filters.py`):** Excludes the requester, students from non-matching colleges on college-restricted hackathons, users committed to a team for the hackathon, users who declined an invite from the requester for the hackathon, and users with no profile. Seed users (`is_seed = true`) are included as demo candidates. Every excluded user receives a reason.
+- **Skill normalization (`normalize.py`):** Lowercases, trims, collapses whitespace, and resolves a small alias table (`reactjs` → `react`, `node.js` → `node`, `js` → `javascript`, `py` → `python`, etc.).
+- **Scoring (`config.py`, `scoring.py`):**
+  - `skill_overlap`: fraction of `role.skills_needed` covered by normalized candidate `skills` (`1.0` credit per skill) or `tools` (`0.5` credit when not already in `skills`), capped at `1.0` (`0.0` if `skills_needed` is empty).
+  - `role_preference`: `1` if normalized `profile.role_wanted == role.role_name`, else `0`.
+  - `availability_ok`: `1` for weekend/36-hour sprint options (`Weekends + Evenings (20 hrs/wk)`, `Weekends + Evenings (15 hrs/wk)`, `Full 36-hour hackathon sprint`, `Flexible full-weekend`, `Night owl + Full weekend`), `0` for `Evenings after 6 PM`.
+  - `total = 0.5 * skill_overlap + 0.3 * role_preference + 0.2 * availability_ok` (weights sum to `1.0`).
+- **Greedy scarcity team builder (`team.py`):** Places the requester in their best-fitting role first, then iteratively fills remaining role slots in order of scarcity (fewest remaining qualifying candidates, tie-broken by `role.id`), breaking candidate ties by `(-total, -skill_overlap, user.id)`, skipping candidates where both `skill_overlap == 0` and `role_preference == 0`, never duplicating a user, and capping at `team_size_max`.
+
 ## Frontend
 
 ### Folder Structure (`frontend/`)
@@ -212,9 +301,9 @@ All errors return JSON in the shape `{"detail": "..."}`.
 - `src/auth.jsx` — `AuthContext` (`user`, `token`, `login`, `signup`, `logout`) backed by safe `localStorage` reads/writes
 - `src/validation.js` — client-side Indian phone, PIN strength, profile form validators, and backend 422 error parser (`parseBackendFieldErrors`)
 - `src/dateUtils.js` — `en-IN` local-timezone date formatting, `X days left` / `Closed` deadline helpers, and deadline sorting
-- `src/profileUtils.js` — 9-field profile completeness calculator and hackathon college-eligibility checker
+- `src/profileUtils.js` — 9-field profile completeness calculator, college-eligibility checker, and `normalizeSkillLabel` chip highlighter
 - `src/components/`: `AppLayout.jsx` (shared top navbar + mobile menu + unsaved-changes guard), `ProtectedRoute.jsx`, `ScoutMascot.jsx`, `ChipInput.jsx`, `ChoiceGroup.jsx`, `PinInput.jsx`, `StatusBlocks.jsx` (`ErrorRetryCard`, `CardGridSkeleton`, `DetailSkeleton`)
-- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `ProfilePage.jsx`, `HackathonsPage.jsx`, `HackathonDetailPage.jsx`, `ComingSoonTeamPage.jsx`, `PlaceholderPage.jsx`
+- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `ProfilePage.jsx`, `HackathonsPage.jsx`, `HackathonDetailPage.jsx`, `TeamSuggestionPage.jsx`, `PlaceholderPage.jsx`
 - `src/App.jsx`, `src/main.jsx`, `src/index.css`
 
 ### Starting Both Servers (Windows PowerShell)
@@ -242,7 +331,7 @@ All errors return JSON in the shape `{"detail": "..."}`.
 - `/profile` — Protected (`AppLayout`) profile view/edit form (`GET` / `PUT /profile/me`), completeness meter, inline 422 errors, and unsaved-changes guard
 - `/hackathons` — Protected (`AppLayout`) hackathon card grid (`GET /hackathons`) with mode, open-to-all, and name filters plus deadline sorting
 - `/hackathons/:id` — Protected (`AppLayout`) hackathon detail (`GET /hackathons/{id}`), college eligibility banner, roles table, and `404` state
-- `/hackathons/:id/team` — Protected (`AppLayout`) "Coming soon" placeholder for Phase 5 teammate matching
+- `/hackathons/:id/team` — Protected (`AppLayout`) role-coverage suggested team, coverage meter, uncovered roles warnings, ranked candidates tab with role dropdown, and eligibility guard
 
 ## Engineering Rules
 

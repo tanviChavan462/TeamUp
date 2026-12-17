@@ -246,3 +246,89 @@ class HackathonDetail(BaseModel):
     eligible_college: Optional[str] = None
     description: str
     roles: list[HackathonRoleOut]
+
+
+class CandidateProfileSummary(BaseModel):
+    """Public-safe teammate summary; never includes phone, pin_hash, or auth metadata."""
+
+    id: int
+    name: str
+    college: str
+    skills: list[str]
+    tools: list[str]
+    role_wanted: Optional[str] = None
+    working_style: Optional[str] = None
+    github_url: Optional[str] = None
+    bio: Optional[str] = None
+
+
+class FitComponents(BaseModel):
+    skill_overlap: float
+    role_preference: int
+    availability_ok: int
+    matched_skills: list[str]
+    matched_tools: list[str]
+
+
+class RankedCandidateOut(BaseModel):
+    user: CandidateProfileSummary
+    role_id: int
+    role_name: str
+    skills_needed: list[str]
+    score: float
+    components: FitComponents
+    reason: str
+
+
+class ExcludedCandidateOut(BaseModel):
+    id: int
+    name: str
+    college: str
+    reason: str
+
+
+class HackathonCandidatesResponse(BaseModel):
+    hackathon_id: int
+    role_filter: Optional[str] = None
+    candidates: list[RankedCandidateOut]
+    excluded: list[ExcludedCandidateOut]
+
+
+class TeamMemberOut(BaseModel):
+    user: CandidateProfileSummary
+    is_requester: bool
+    role_id: int
+    role_name: str
+    skills_needed: list[str]
+    score: float
+    components: FitComponents
+    reason: str
+
+
+class UncoveredRoleOut(BaseModel):
+    role_id: int
+    role_name: str
+    skills_needed: list[str]
+    needed: int
+    filled: int
+    reason: str
+
+
+class SuggestTeamResponse(BaseModel):
+    hackathon_id: int
+    hackathon_name: str
+    team_size: int
+    team_size_min: int
+    team_size_max: int
+    roles_needed_total: int
+    roles_covered_total: int
+    coverage_percent: int
+    warning: Optional[str] = None
+    members: list[TeamMemberOut]
+    uncovered_roles: list[UncoveredRoleOut]
+
+
+class EligibilityResponse(BaseModel):
+    hackathon_id: int
+    eligible: bool
+    reason: str

@@ -3,7 +3,6 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth";
 import AppLayout from "./components/AppLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
-import ComingSoonTeamPage from "./pages/ComingSoonTeamPage";
 import HackathonDetailPage from "./pages/HackathonDetailPage";
 import HackathonsPage from "./pages/HackathonsPage";
 import HomePage from "./pages/HomePage";
@@ -12,6 +11,7 @@ import LoginPage from "./pages/LoginPage";
 import OnboardingPage from "./pages/OnboardingPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 import ProfilePage from "./pages/ProfilePage";
+import TeamSuggestionPage from "./pages/TeamSuggestionPage";
 
 function ProtectedLayout({ children }) {
   return (
@@ -65,7 +65,7 @@ export default function App() {
             path="/hackathons/:id/team"
             element={
               <ProtectedLayout>
-                <ComingSoonTeamPage />
+                <TeamSuggestionPage />
               </ProtectedLayout>
             }
           />

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from deps import get_db
-from routers import auth, hackathons, profile
+from routers import auth, hackathons, matching, profile
 
 app = FastAPI(title="TeamUp API", version="0.2.0")
 
@@ -51,3 +51,4 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
 app.include_router(auth.router)
 app.include_router(profile.router)
 app.include_router(hackathons.router)
+app.include_router(matching.router)
