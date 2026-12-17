@@ -9,7 +9,8 @@ We are building TeamUp incrementally in phases. **Never build features belonging
 - **Phase 1 (Complete):** Project setup, Supabase Postgres connection, SQLAlchemy 2.x schema, table creation script, idempotent seed script, and `GET /health` check.
 - **Phase 2 (Complete):** Phone + PIN authentication (`PyJWT` + `bcrypt`), account lockout, `/profile/me` upsert/read, public `/hackathons` endpoints, CORS for Vite (`localhost:5173` / `127.0.0.1:5173`), shared vocabulary in `backend/constants.py`, and `pytest` integration suite.
 - **Phase 3 (Complete):** React + Vite + Tailwind CSS shell in `/frontend`, landing page with SVG mascot, 5-step onboarding wizard with atomic signup, login page, and protected `/home` placeholder.
-- **Later Phases (Do Not Build Yet):** Hackathon discovery/detail UI, teammate matching, profile editing UI, applications/invites, and AI features.
+- **Phase 4 (Complete):** Shared logged-in `AppLayout` navigation shell, `/profile` view & edit page with completeness bar and backend 422 field error mapping, `/hackathons` card grid with filtering and deadline sorting, `/hackathons/:id` detail view with eligibility check & roles table, `/hackathons/:id/team` coming-soon placeholder, and updated `/home` summary dashboard.
+- **Later Phases (Do Not Build Yet):** Teammate matching, applications/invites endpoints and UI, Kanban team builder, and AI features.
 
 ## Stack
 
@@ -209,9 +210,11 @@ All errors return JSON in the shape `{"detail": "..."}`.
 - `src/constants.js` — mirrors `backend/constants.py` (`ALLOWED_ROLES`, `ALLOWED_WORKING_STYLES`, `ALLOWED_AVAILABILITIES`, `DISALLOWED_PINS`)
 - `src/api.js` — fetch wrapper reading `VITE_API_URL`, attaching Bearer JWT, formatting `{"detail": "..."}` errors, and clearing auth + redirecting to `/login` on protected `401`
 - `src/auth.jsx` — `AuthContext` (`user`, `token`, `login`, `signup`, `logout`) backed by safe `localStorage` reads/writes
-- `src/validation.js` — client-side Indian phone, PIN strength, and Step 4/5 field validators matching backend rules
-- `src/components/`: `ProtectedRoute.jsx`, `ScoutMascot.jsx`, `ChipInput.jsx`, `PinInput.jsx`
-- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `PlaceholderPage.jsx`
+- `src/validation.js` — client-side Indian phone, PIN strength, profile form validators, and backend 422 error parser (`parseBackendFieldErrors`)
+- `src/dateUtils.js` — `en-IN` local-timezone date formatting, `X days left` / `Closed` deadline helpers, and deadline sorting
+- `src/profileUtils.js` — 9-field profile completeness calculator and hackathon college-eligibility checker
+- `src/components/`: `AppLayout.jsx` (shared top navbar + mobile menu + unsaved-changes guard), `ProtectedRoute.jsx`, `ScoutMascot.jsx`, `ChipInput.jsx`, `ChoiceGroup.jsx`, `PinInput.jsx`, `StatusBlocks.jsx` (`ErrorRetryCard`, `CardGridSkeleton`, `DetailSkeleton`)
+- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `ProfilePage.jsx`, `HackathonsPage.jsx`, `HackathonDetailPage.jsx`, `ComingSoonTeamPage.jsx`, `PlaceholderPage.jsx`
 - `src/App.jsx`, `src/main.jsx`, `src/index.css`
 
 ### Starting Both Servers (Windows PowerShell)
@@ -234,8 +237,12 @@ All errors return JSON in the shape `{"detail": "..."}`.
 - `/` — Landing page (SVG scout mascot, tagline, Get started, Login, placeholder links)
 - `/onboarding` — 5-step onboarding wizard saving answers in React state until atomic `POST /auth/signup` on Step 5
 - `/login` — Phone + PIN login (`POST /auth/login` with `{ phone, pin }` only)
-- `/home` — Protected home placeholder (`ProtectedRoute`) showing user name, college, and logout button
-- `/hackathons`, `/how-it-works` — Placeholder routes for upcoming phases
+- `/how-it-works` — Public placeholder route explaining matching
+- `/home` — Protected (`AppLayout`) dashboard summary card (profile completeness, upcoming hackathons count, quick links)
+- `/profile` — Protected (`AppLayout`) profile view/edit form (`GET` / `PUT /profile/me`), completeness meter, inline 422 errors, and unsaved-changes guard
+- `/hackathons` — Protected (`AppLayout`) hackathon card grid (`GET /hackathons`) with mode, open-to-all, and name filters plus deadline sorting
+- `/hackathons/:id` — Protected (`AppLayout`) hackathon detail (`GET /hackathons/{id}`), college eligibility banner, roles table, and `404` state
+- `/hackathons/:id/team` — Protected (`AppLayout`) "Coming soon" placeholder for Phase 5 teammate matching
 
 ## Engineering Rules
 

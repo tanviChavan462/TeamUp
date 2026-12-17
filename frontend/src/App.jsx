@@ -1,12 +1,25 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider } from "./auth";
+import AppLayout from "./components/AppLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
+import ComingSoonTeamPage from "./pages/ComingSoonTeamPage";
+import HackathonDetailPage from "./pages/HackathonDetailPage";
+import HackathonsPage from "./pages/HackathonsPage";
 import HomePage from "./pages/HomePage";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import OnboardingPage from "./pages/OnboardingPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
+import ProfilePage from "./pages/ProfilePage";
+
+function ProtectedLayout({ children }) {
+  return (
+    <ProtectedRoute>
+      <AppLayout>{children}</AppLayout>
+    </ProtectedRoute>
+  );
+}
 
 export default function App() {
   return (
@@ -19,18 +32,41 @@ export default function App() {
           <Route
             path="/home"
             element={
-              <ProtectedRoute>
+              <ProtectedLayout>
                 <HomePage />
-              </ProtectedRoute>
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedLayout>
+                <ProfilePage />
+              </ProtectedLayout>
             }
           />
           <Route
             path="/hackathons"
             element={
-              <PlaceholderPage
-                title="Browse hackathons"
-                message="Hackathon discovery is coming in the next phase. Create your account first so we can match you with open team roles."
-              />
+              <ProtectedLayout>
+                <HackathonsPage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/hackathons/:id"
+            element={
+              <ProtectedLayout>
+                <HackathonDetailPage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/hackathons/:id/team"
+            element={
+              <ProtectedLayout>
+                <ComingSoonTeamPage />
+              </ProtectedLayout>
             }
           />
           <Route

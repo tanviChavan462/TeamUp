@@ -8,6 +8,7 @@ export default function ChipInput({
   items,
   onChange,
   helperText,
+  externalError,
 }) {
   const inputId = useId();
   const [draft, setDraft] = useState("");
@@ -50,6 +51,8 @@ export default function ChipInput({
     }
   }
 
+  const displayError = error || externalError;
+
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
@@ -85,12 +88,12 @@ export default function ChipInput({
         </button>
       </div>
 
-      {helperText && !error && (
+      {helperText && !displayError && (
         <p className="mt-1.5 text-xs text-ink-muted">{helperText}</p>
       )}
-      {error && (
+      {displayError && (
         <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">
-          {error}
+          {displayError}
         </p>
       )}
 

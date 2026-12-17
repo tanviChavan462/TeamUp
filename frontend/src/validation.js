@@ -98,3 +98,77 @@ export function isProfileChoicesValid({ roleWanted, workingStyle, availability }
     ALLOWED_AVAILABILITIES.includes(availability)
   );
 }
+
+const KNOWN_PROFILE_FIELDS = new Set([
+  "skills",
+  "tools",
+  "role_wanted",
+  "working_style",
+  "availability",
+  "past_hackathons",
+  "github_url",
+  "bio",
+]);
+
+export function validateProfileForm({
+  skills,
+  tools,
+  roleWanted,
+  workingStyle,
+  availability,
+  pastHackathons,
+  githubUrl,
+  bio,
+}) {
+  const errors = {};
+
+  if (!Array.isArray(skills) || skills.length > 20) {
+    errors.skills = "Skills must contain at most 20 items";
+  }
+  if (!Array.isArray(tools) || tools.length > 20) {
+    errors.tools = "Tools must contain at most 20 items";
+  }
+  if (!ALLOWED_ROLES.includes(roleWanted)) {
+    errors.role_wanted = "Choose a role from the list";
+  }
+  if (!ALLOWED_WORKING_STYLES.includes(workingStyle)) {
+    errors.working_style = "Choose a working style from the list";
+  }
+
+  const step4 = validateStep4Fields({ availability, pastHackathons, githubUrl, bio });
+  return { ...errors, ...step4 };
+}
+
+/**
+ * Parse backend FastAPI 422 details ("field: message; field2: message2")
+ * so each error renders right next to its matching input field.
+ */
+export function parseBackendFieldErrors(detail) {
+  const fieldErrors = {};
+  const generalErrors = [];
+
+  if (!detail || typeof detail !== "string") {
+    return { fieldErrors, general: "Please check your profile fields and try again." };
+  }
+
+  for (const segment of detail.split(";")) {
+    const trimmed = segment.trim();
+    if (!trimmed) continue;
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx !== -1) {
+      const rawField = trimmed.slice(0, colonIdx).trim();
+      const baseField = rawField.split(".")[0];
+      const message = trimmed.slice(colonIdx + 1).trim();
+      if (KNOWN_PROFILE_FIELDS.has(baseField)) {
+        fieldErrors[baseField] = message;
+        continue;
+      }
+    }
+    generalErrors.push(trimmed);
+  }
+
+  return {
+    fieldErrors,
+    general: generalErrors.join("; "),
+  };
+}

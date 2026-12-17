@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth";
 import ChipInput from "../components/ChipInput";
+import ChoiceGroup from "../components/ChoiceGroup";
 import PinInput from "../components/PinInput";
 import {
   ALLOWED_AVAILABILITIES,
@@ -19,39 +20,6 @@ import {
 } from "../validation";
 
 const TOTAL_STEPS = 5;
-
-function ChoiceGroup({ legend, options, selected, onSelect }) {
-  return (
-    <fieldset className="space-y-2.5">
-      <legend className="mb-2 text-sm font-semibold text-ink-primary">{legend}</legend>
-      <div className="grid gap-2.5">
-        {options.map((option) => {
-          const isSelected = selected === option;
-          return (
-            <label
-              key={option}
-              className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-base transition ${
-                isSelected
-                  ? "border-accent bg-accent-soft font-semibold text-accent-text"
-                  : "border-slate-200 bg-white text-ink-primary hover:border-slate-300 hover:bg-surface-muted/60"
-              }`}
-            >
-              <input
-                type="radio"
-                name={legend}
-                value={option}
-                checked={isSelected}
-                onChange={() => onSelect(option)}
-                className="h-4 w-4 accent-indigo-600"
-              />
-              <span>{option}</span>
-            </label>
-          );
-        })}
-      </div>
-    </fieldset>
-  );
-}
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
