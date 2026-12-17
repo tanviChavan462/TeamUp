@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: theme("fontFamily.sans");
+    background-color: theme("colors.surface.bg");
+    color: theme("colors.ink.primary");
+  }
+
+  /* Ensure keyboard navigation always shows a clear, consistent focus ring. */
+  :focus-visible {
+    outline: 2px solid theme("colors.accent.DEFAULT");
+    outline-offset: 2px;
+  }
+}

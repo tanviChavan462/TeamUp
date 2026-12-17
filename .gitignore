@@ -12,6 +12,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Node dependencies (future frontend phases)
+# Node dependencies & Vite build outputs (frontend phases)
 node_modules/
 **/node_modules/
+frontend/dist/

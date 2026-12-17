@@ -8,7 +8,8 @@ We are building TeamUp incrementally in phases. **Never build features belonging
 
 - **Phase 1 (Complete):** Project setup, Supabase Postgres connection, SQLAlchemy 2.x schema, table creation script, idempotent seed script, and `GET /health` check.
 - **Phase 2 (Complete):** Phone + PIN authentication (`PyJWT` + `bcrypt`), account lockout, `/profile/me` upsert/read, public `/hackathons` endpoints, CORS for Vite (`localhost:5173` / `127.0.0.1:5173`), shared vocabulary in `backend/constants.py`, and `pytest` integration suite.
-- **Later Phases (Do Not Build Yet):** React/Vite/Tailwind frontend in `/frontend`, teammate matching, applications/invites endpoints, and AI features.
+- **Phase 3 (Complete):** React + Vite + Tailwind CSS shell in `/frontend`, landing page with SVG mascot, 5-step onboarding wizard with atomic signup, login page, and protected `/home` placeholder.
+- **Later Phases (Do Not Build Yet):** Hackathon discovery/detail UI, teammate matching, profile editing UI, applications/invites, and AI features.
 
 ## Stack
 
@@ -17,7 +18,7 @@ We are building TeamUp incrementally in phases. **Never build features belonging
   - `DATABASE_URL` and `JWT_SECRET` live in `backend/.env` and are loaded via `backend/config.py` using `python-dotenv` (startup fails fast if either is missing).
   - Never hardcode or print `DATABASE_URL`, `JWT_SECRET`, PINs, or JWTs.
   - Use `sslmode=require` when connecting to non-local Postgres hosts if not already set in `DATABASE_URL`.
-- **Frontend (Later Phases):** React + Vite + Tailwind CSS in `/frontend`.
+- **Frontend:** React + Vite + Tailwind CSS + React Router (JavaScript) in `/frontend`; `VITE_API_URL` lives in `frontend/.env` (defaults to `http://127.0.0.1:8000`).
 
 ## Phase 1 Database Schema
 
@@ -198,6 +199,43 @@ All errors return JSON in the shape `{"detail": "..."}`.
   }
   ```
 - **Errors:** `404` `{"detail": "Hackathon not found"}`
+
+## Frontend
+
+### Folder Structure (`frontend/`)
+
+- `index.html`, `package.json`, `vite.config.js`, `postcss.config.js`, `tailwind.config.js` (single-place accent color, font, and spacing theme tokens)
+- `.env.example` (`VITE_API_URL=http://127.0.0.1:8000`), `README.md`
+- `src/constants.js` — mirrors `backend/constants.py` (`ALLOWED_ROLES`, `ALLOWED_WORKING_STYLES`, `ALLOWED_AVAILABILITIES`, `DISALLOWED_PINS`)
+- `src/api.js` — fetch wrapper reading `VITE_API_URL`, attaching Bearer JWT, formatting `{"detail": "..."}` errors, and clearing auth + redirecting to `/login` on protected `401`
+- `src/auth.jsx` — `AuthContext` (`user`, `token`, `login`, `signup`, `logout`) backed by safe `localStorage` reads/writes
+- `src/validation.js` — client-side Indian phone, PIN strength, and Step 4/5 field validators matching backend rules
+- `src/components/`: `ProtectedRoute.jsx`, `ScoutMascot.jsx`, `ChipInput.jsx`, `PinInput.jsx`
+- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `PlaceholderPage.jsx`
+- `src/App.jsx`, `src/main.jsx`, `src/index.css`
+
+### Starting Both Servers (Windows PowerShell)
+
+1. **Backend (`http://127.0.0.1:8000`):**
+   ```powershell
+   cd backend
+   .\.venv\Scripts\Activate.ps1
+   uvicorn main:app --reload
+   ```
+2. **Frontend (`http://localhost:5173`):**
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+### Routes
+
+- `/` — Landing page (SVG scout mascot, tagline, Get started, Login, placeholder links)
+- `/onboarding` — 5-step onboarding wizard saving answers in React state until atomic `POST /auth/signup` on Step 5
+- `/login` — Phone + PIN login (`POST /auth/login` with `{ phone, pin }` only)
+- `/home` — Protected home placeholder (`ProtectedRoute`) showing user name, college, and logout button
+- `/hackathons`, `/how-it-works` — Placeholder routes for upcoming phases
 
 ## Engineering Rules
 
