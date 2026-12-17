@@ -10,6 +10,7 @@
 __pycache__/
 **/__pycache__/
 *.py[cod]
+.pytest_cache/
 
 # Node dependencies (future frontend phases)
 node_modules/

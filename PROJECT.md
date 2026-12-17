@@ -6,15 +6,16 @@ TeamUp helps college students find hackathon teammates based on the specific rol
 
 We are building TeamUp incrementally in phases. **Never build features belonging to future phases.**
 
-- **Phase 1 (Current):** Project setup, Supabase Postgres connection, SQLAlchemy 2.x schema, table creation script, idempotent seed script, and `GET /health` check.
-- **Later Phases (Do Not Build Yet):** Phone + PIN auth & lockout handling, endpoints beyond `/health`, React/Vite/Tailwind frontend in `/frontend`, teammate matching, and AI features.
+- **Phase 1 (Complete):** Project setup, Supabase Postgres connection, SQLAlchemy 2.x schema, table creation script, idempotent seed script, and `GET /health` check.
+- **Phase 2 (Complete):** Phone + PIN authentication (`PyJWT` + `bcrypt`), account lockout, `/profile/me` upsert/read, public `/hackathons` endpoints, CORS for Vite (`localhost:5173` / `127.0.0.1:5173`), shared vocabulary in `backend/constants.py`, and `pytest` integration suite.
+- **Later Phases (Do Not Build Yet):** React/Vite/Tailwind frontend in `/frontend`, teammate matching, applications/invites endpoints, and AI features.
 
 ## Stack
 
-- **Backend:** Python + FastAPI in `/backend`; SQLAlchemy 2.x; `psycopg2-binary`; `bcrypt`; `uvicorn`.
+- **Backend:** Python + FastAPI in `/backend`; SQLAlchemy 2.x (`postgresql+psycopg2://`); `psycopg2-binary`; `bcrypt`; `PyJWT`; `uvicorn`; `pytest` + `httpx`.
 - **Database:** PostgreSQL on Supabase.
-  - `DATABASE_URL` lives in `backend/.env` and is loaded with `python-dotenv`.
-  - Never hardcode or print `DATABASE_URL` or any secret.
+  - `DATABASE_URL` and `JWT_SECRET` live in `backend/.env` and are loaded via `backend/config.py` using `python-dotenv` (startup fails fast if either is missing).
+  - Never hardcode or print `DATABASE_URL`, `JWT_SECRET`, PINs, or JWTs.
   - Use `sslmode=require` when connecting to non-local Postgres hosts if not already set in `DATABASE_URL`.
 - **Frontend (Later Phases):** React + Vite + Tailwind CSS in `/frontend`.
 
@@ -29,9 +30,179 @@ All list columns use PostgreSQL `TEXT[]` (`ARRAY(Text)`):
 - `applications`: `id`, `user_id` (FK -> `users.id`), `hackathon_id` (FK -> `hackathons.id`), `status` (`interested` | `invited` | `team_formed` | `applied` | `result`), `created_at`
 - `invites`: `id`, `from_user_id` (FK -> `users.id`), `to_user_id` (FK -> `users.id`), `hackathon_id` (FK -> `hackathons.id`), `role_name`, `status` (`pending` | `accepted` | `declined`), `created_at`
 
+## Allowed Profile Vocabulary (`backend/constants.py`)
+
+- `ALLOWED_ROLES`: `"Frontend Developer"`, `"Backend Developer"`, `"Full-Stack Developer"`, `"ML Engineer"`, `"AI Engineer"`, `"AI / Computer Vision Engineer"`, `"Mobile App Developer"`, `"UI/UX Designer"`, `"Pitch & Product Lead"`, `"Product & Pitch Lead"`
+- `ALLOWED_WORKING_STYLES`: `"Rapid prototyper"`, `"Structured planner & communicator"`, `"Research-oriented experimenter"`, `"Design-first collaborator"`, `"Async nocturnal builder"`, `"Sprint-driven generalist"`, `"Deep-focus coder"`
+- `ALLOWED_AVAILABILITIES`: `"Weekends + Evenings (20 hrs/wk)"`, `"Weekends + Evenings (15 hrs/wk)"`, `"Full 36-hour hackathon sprint"`, `"Evenings after 6 PM"`, `"Flexible full-weekend"`, `"Night owl + Full weekend"`
+
+## API Reference
+
+Base URL (local dev): `http://127.0.0.1:8000`  
+CORS allowed origins: `http://localhost:5173`, `http://127.0.0.1:5173`  
+All errors return JSON in the shape `{"detail": "..."}`.
+
+### `GET /health`
+- **Auth:** Public (none)
+- **Request Body:** None
+- **Response (`200 OK`):**
+  ```json
+  {"status": "ok", "database": "connected"}
+  ```
+- **Errors:** `503` `{"detail": "Database connection failed"}`
+
+### `POST /auth/signup`
+- **Auth:** Public (none)
+- **Request Body:**
+  ```json
+  {
+    "name": "Asha Demo",
+    "phone": "9876543210",
+    "pin": "4829",
+    "college": "IIT Bombay",
+    "profile": {
+      "skills": ["react", "typescript"],
+      "tools": ["vs code", "git"],
+      "role_wanted": "Frontend Developer",
+      "working_style": "Rapid prototyper",
+      "availability": "Weekends + Evenings (20 hrs/wk)",
+      "past_hackathons": 2,
+      "github_url": "https://github.com/asha-demo",
+      "bio": "Optional short bio up to 500 chars"
+    }
+  }
+  ```
+  - `name`: 2–60 chars (trimmed); `college`: 2–100 chars (trimmed).
+  - `phone`: accepts `"9876543210"`, `"+919876543210"`, or with spaces; normalized to `"+91XXXXXXXXXX"`; must be 10 Indian mobile digits starting `6-9`.
+  - `pin`: 4–6 digits; rejects all-same digits (`1111`, etc.) and trivial sequences (`1234`, `123456`, `0000`, `000000`).
+  - `profile`: optional; created atomically with the user in one DB transaction.
+- **Response (`201 Created`):**
+  ```json
+  {
+    "access_token": "<jwt>",
+    "token_type": "bearer",
+    "user": {"id": 21, "name": "Asha Demo", "college": "IIT Bombay"}
+  }
+  ```
+- **Errors:** `409` `{"detail": "An account with this phone already exists"}`, `422` `{"detail": "<field>: ..."}`
+
+### `POST /auth/login`
+- **Auth:** Public (none)
+- **Request Body:**
+  ```json
+  {"phone": "9876543210", "pin": "4829"}
+  ```
+- **Response (`200 OK`):**
+  ```json
+  {
+    "access_token": "<jwt>",
+    "token_type": "bearer",
+    "user": {"id": 21, "name": "Asha Demo", "college": "IIT Bombay"}
+  }
+  ```
+- **Errors:**
+  - `401` `{"detail": "Invalid phone or PIN"}` (same message for unknown phone or wrong PIN)
+  - `423` `{"detail": "Account temporarily locked. Try again in <N> minute(s)."}` (triggers at 5 failed attempts for 15 minutes; PIN is not checked while locked)
+  - `422` `{"detail": "<field>: ..."}`
+
+### `GET /profile/me`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** None
+- **Response (`200 OK`):** Returns saved profile, or an empty-but-valid placeholder if not yet created:
+  ```json
+  {
+    "user_id": 21,
+    "name": "Asha Demo",
+    "college": "IIT Bombay",
+    "skills": [],
+    "tools": [],
+    "role_wanted": null,
+    "working_style": null,
+    "availability": null,
+    "past_hackathons": 0,
+    "github_url": null,
+    "bio": null
+  }
+  ```
+- **Errors:** `401` on missing, malformed, expired, or tampered token, or deleted user.
+
+### `PUT /profile/me`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:**
+  ```json
+  {
+    "skills": ["python", "fastapi"],
+    "tools": ["git", "docker"],
+    "role_wanted": "Backend Developer",
+    "working_style": "Structured planner & communicator",
+    "availability": "Full 36-hour hackathon sprint",
+    "past_hackathons": 3,
+    "github_url": "https://github.com/asha-demo",
+    "bio": "Backend engineer"
+  }
+  ```
+  - `skills`, `tools`: max 20 items each; each item trimmed, 1–40 chars, lowercased, deduplicated.
+  - `role_wanted`, `working_style`, `availability`: must match `backend/constants.py`.
+  - `past_hackathons`: `0–100`.
+  - `github_url`: optional; if non-empty must start with `https://github.com/`.
+  - `bio`: optional; max 500 chars.
+  - Never accepts `user_id` in body (extra fields are rejected with `422`).
+- **Response (`200 OK`):** Same shape as `GET /profile/me`.
+- **Errors:** `401` if unauthenticated, `422` `{"detail": "<field>: ..."}`.
+
+### `GET /hackathons`
+- **Auth:** Public (none)
+- **Request Body:** None
+- **Response (`200 OK`):** Array sorted by `deadline` ascending (upcoming first):
+  ```json
+  [
+    {
+      "id": 2,
+      "name": "FinTech Blitz - NIT Surathkal",
+      "deadline": "2027-01-25T18:29:00Z",
+      "mode": "in-person",
+      "location": "NIT Surathkal, Mangalore",
+      "team_size_min": 2,
+      "team_size_max": 4,
+      "open_to_all_colleges": false,
+      "eligible_college": "NIT Surathkal",
+      "roles_count": 4
+    }
+  ]
+  ```
+
+### `GET /hackathons/{id}`
+- **Auth:** Public (none)
+- **Request Body:** None
+- **Response (`200 OK`):**
+  ```json
+  {
+    "id": 2,
+    "name": "FinTech Blitz - NIT Surathkal",
+    "deadline": "2027-01-25T18:29:00Z",
+    "mode": "in-person",
+    "location": "NIT Surathkal, Mangalore",
+    "team_size_min": 2,
+    "team_size_max": 4,
+    "open_to_all_colleges": false,
+    "eligible_college": "NIT Surathkal",
+    "description": "...",
+    "roles": [
+      {
+        "id": 6,
+        "role_name": "Backend Developer",
+        "skills_needed": ["Node.js", "PostgreSQL", "Docker"],
+        "count_needed": 1
+      }
+    ]
+  }
+  ```
+- **Errors:** `404` `{"detail": "Hackathon not found"}`
+
 ## Engineering Rules
 
 1. **Keep files small and readable.** Add brief comments explaining *why*, not *what*.
-2. **Protect secrets.** Always read configuration via `python-dotenv` from `backend/.env`; keep `backend/.env.example` free of real credentials; never print `DATABASE_URL`.
+2. **Protect secrets.** Always read configuration via `python-dotenv` from `backend/.env`; keep `backend/.env.example` free of real credentials; never print `DATABASE_URL`, `JWT_SECRET`, PINs, or JWTs.
 3. **Idempotent seeding.** `backend/seed.py` seeds 20 clearly fake student profiles (`is_seed = true`, test PIN `1234` hashed with `bcrypt`) and 3 hackathons with 4–5 roles each. Re-running `seed.py` clears seed rows first and never touches rows belonging to `is_seed = false`.
-4. **Stay in scope for the active phase.** Do not add unrequested endpoints, auth middleware, frontend scaffolding, matching logic, or AI integrations ahead of their phase.
+4. **Stay in scope for the active phase.** Do not add unrequested endpoints, frontend scaffolding, matching logic, or AI integrations ahead of their phase.
+5. **Safe live-DB testing.** `pytest` tests create users only in `+919999900000..+919999900099` (`is_seed = false`) and clean up only those rows after every test.
