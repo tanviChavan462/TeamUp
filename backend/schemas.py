@@ -270,12 +270,23 @@ class FitComponents(BaseModel):
     matched_tools: list[str]
 
 
+class IkigaiCircles(BaseModel):
+    love: float
+    good_at: float
+    need: float
+    fit: float
+
+
 class RankedCandidateOut(BaseModel):
     user: CandidateProfileSummary
     role_id: int
     role_name: str
     skills_needed: list[str]
     score: float
+    sweet_spot: float
+    circles: IkigaiCircles
+    discover_pending: bool
+    matched_love_keywords: list[str] = Field(default_factory=list)
     components: FitComponents
     reason: str
 
@@ -301,6 +312,10 @@ class TeamMemberOut(BaseModel):
     role_name: str
     skills_needed: list[str]
     score: float
+    sweet_spot: float
+    circles: IkigaiCircles
+    discover_pending: bool
+    matched_love_keywords: list[str] = Field(default_factory=list)
     components: FitComponents
     reason: str
 
@@ -332,3 +347,57 @@ class EligibilityResponse(BaseModel):
     hackathon_id: int
     eligible: bool
     reason: str
+
+
+class DiscoverAnswersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answers: list[str]
+
+    @field_validator("answers", mode="before")
+    @classmethod
+    def validate_answers(cls, value: object) -> list[str]:
+        if not isinstance(value, list) or len(value) != 4:
+            raise ValueError("must contain exactly 4 answers")
+        cleaned: list[str] = []
+        for idx, item in enumerate(value, start=1):
+            if not isinstance(item, str):
+                raise ValueError(f"answer {idx} must be a string")
+            trimmed = item.strip()
+            if len(trimmed) > 500:
+                raise ValueError(f"answer {idx} must be at most 500 characters")
+            cleaned.append(trimmed)
+        return cleaned
+
+
+class DiscoverExtractRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answers: Optional[list[str]] = None
+
+    @field_validator("answers", mode="before")
+    @classmethod
+    def validate_optional_answers(cls, value: object) -> Optional[list[str]]:
+        if value is None:
+            return None
+        return DiscoverAnswersRequest.validate_answers(value)
+
+
+class DiscoverExtractResponse(BaseModel):
+    love: list[str]
+    good_at: list[str]
+    source: str
+
+
+class DiscoverKeywordsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    love: list[object] = Field(default_factory=list)
+    good_at: list[object] = Field(default_factory=list)
+
+
+class DiscoverMeResponse(BaseModel):
+    answers: list[str]
+    love: list[str]
+    good_at: list[str]
+    completed: bool

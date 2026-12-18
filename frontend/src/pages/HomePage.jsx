@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { apiFetch } from "../api";
 import { useAuth } from "../auth";
+import DiscoverBanner from "../components/DiscoverBanner";
 import { DetailSkeleton, ErrorRetryCard } from "../components/StatusBlocks";
 import { getDeadlineStatus } from "../dateUtils";
 import { computeProfileCompleteness } from "../profileUtils";
@@ -14,20 +15,23 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const [completeness, setCompleteness] = useState(null);
   const [upcomingCount, setUpcomingCount] = useState(0);
+  const [discoverCompleted, setDiscoverCompleted] = useState(true);
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [profileData, hackathonsData] = await Promise.all([
+      const [profileData, hackathonsData, discoverData] = await Promise.all([
         apiFetch("/profile/me", { auth: true }),
         apiFetch("/hackathons"),
+        apiFetch("/discover/me", { auth: true }),
       ]);
       setCompleteness(computeProfileCompleteness(profileData));
       const upcoming = (Array.isArray(hackathonsData) ? hackathonsData : []).filter(
         (h) => !getDeadlineStatus(h.deadline).isClosed
       );
       setUpcomingCount(upcoming.length);
+      setDiscoverCompleted(Boolean(discoverData?.completed));
     } catch (err) {
       setError(err.message || "Could not load your dashboard.");
     } finally {
@@ -49,6 +53,8 @@ export default function HomePage() {
 
   return (
     <div className="space-y-6">
+      {!discoverCompleted && <DiscoverBanner />}
+
       <section className="rounded-card border border-slate-200 bg-surface-card p-6 shadow-sm sm:p-8">
         <h1 className="text-2xl font-bold text-ink-primary sm:text-3xl">
           Welcome, {user?.name}

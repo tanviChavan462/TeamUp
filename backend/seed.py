@@ -7,9 +7,32 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from db import SessionLocal
-from models import Application, Hackathon, HackathonRole, Invite, Profile, User
+from matching.normalize import normalize_skills
+from models import Application, Hackathon, HackathonRole, Invite, Profile, ProfileAnswer, User
 
 TEST_PIN = "1234"
+
+# Deterministic interest keywords per role so seed users reflect realistic Ikigai love profiles.
+ROLE_LOVE_KEYWORDS: dict[str, list[str]] = {
+    "Frontend Developer": ["frontend", "user interfaces", "web apps", "prototyping"],
+    "Backend Developer": ["backend", "apis", "databases", "system design"],
+    "Full-Stack Developer": ["full stack", "web apps", "apis", "product building"],
+    "ML Engineer": ["ml", "ai", "models", "data"],
+    "AI Engineer": ["ai", "llm", "agents", "ml"],
+    "AI / Computer Vision Engineer": ["ai", "computer vision", "opencv", "ml"],
+    "Mobile App Developer": ["mobile apps", "cross-platform", "android", "user experience"],
+    "UI/UX Designer": ["ui/ux", "figma", "design systems", "user research"],
+    "Pitch & Product Lead": ["product strategy", "pitching", "storytelling", "campus life"],
+    "Product & Pitch Lead": ["product strategy", "pitching", "fintech", "business modeling"],
+}
+
+
+def _derive_seed_keywords(student: dict) -> tuple[list[str], list[str]]:
+    role_love = ROLE_LOVE_KEYWORDS.get(student["role_wanted"], ["hackathons", "teamwork"])
+    top_skills = normalize_skills(student["skills"])[:2]
+    love_keywords = normalize_skills([*role_love, *top_skills])[:10]
+    good_at_keywords = normalize_skills([*student["skills"], *student["tools"][:2]])[:10]
+    return love_keywords, good_at_keywords
 
 SEED_STUDENTS = [
     {
@@ -351,6 +374,7 @@ def _clear_seed_users(db: Session) -> int:
         )
     )
     db.execute(delete(Application).where(Application.user_id.in_(seed_user_ids)))
+    db.execute(delete(ProfileAnswer).where(ProfileAnswer.user_id.in_(seed_user_ids)))
     db.execute(delete(Profile).where(Profile.user_id.in_(seed_user_ids)))
     db.execute(delete(User).where(User.id.in_(seed_user_ids)))
     return len(seed_user_ids)
@@ -445,6 +469,7 @@ def seed() -> None:
             db.add(user)
             db.flush()
 
+            love_kw, good_at_kw = _derive_seed_keywords(student)
             db.add(
                 Profile(
                     user_id=user.id,
@@ -456,6 +481,8 @@ def seed() -> None:
                     past_hackathons=student["past_hackathons"],
                     github_url=student["github_url"],
                     bio=student["bio"],
+                    love_keywords=love_kw,
+                    good_at_keywords=good_at_kw,
                 )
             )
 

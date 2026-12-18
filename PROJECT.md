@@ -11,7 +11,8 @@ We are building TeamUp incrementally in phases. **Never build features belonging
 - **Phase 3 (Complete):** React + Vite + Tailwind CSS shell in `/frontend`, landing page with SVG mascot, 5-step onboarding wizard with atomic signup, login page, and protected `/home` placeholder.
 - **Phase 4 (Complete):** Shared logged-in `AppLayout` navigation shell, `/profile` view & edit page with completeness bar and backend 422 field error mapping, `/hackathons` card grid with filtering and deadline sorting, `/hackathons/:id` detail view with eligibility check & roles table, `/hackathons/:id/team` coming-soon placeholder, and updated `/home` summary dashboard.
 - **Phase 5 (Complete):** Pure Python eligibility filter & role-coverage matching engine (`backend/matching/`), authenticated endpoints (`/eligibility`, `/candidates`, `/suggest-team`), matching `pytest` suite, and `/hackathons/:id/team` suggested-team & ranked-candidates UI.
-- **Later Phases (Do Not Build Yet):** Applications/invites workflows, Kanban team builder, and AI/agent integration.
+- **Phase 6 (Complete):** Ikigai 4-circle ("sweet spot") matching (`love`, `good_at`, `need`, `fit`), `profiles.love_keywords` & `profiles.good_at_keywords` columns, `profile_answers` table via idempotent `migrate_phase6.py`, deterministic seed Ikigai keywords, `backend/llm.py` (`complete_json`), Discover API (`/discover/me`, `/discover/answers`, `/discover/extract`, `/discover/keywords`) with 10/hr rate limit & fallback, `/discover` 4-step UI, Home/Team Discover banners, and 4-circle SVG Venn + breakdown panel on `/hackathons/:id/team`.
+- **Later Phases (Do Not Build Yet):** Applications/invites workflows, Kanban team builder, and team messaging/agent orchestration.
 
 ## Stack
 
@@ -22,16 +23,21 @@ We are building TeamUp incrementally in phases. **Never build features belonging
   - Use `sslmode=require` when connecting to non-local Postgres hosts if not already set in `DATABASE_URL`.
 - **Frontend:** React + Vite + Tailwind CSS + React Router (JavaScript) in `/frontend`; `VITE_API_URL` lives in `frontend/.env` (defaults to `http://127.0.0.1:8000`).
 
-## Phase 1 Database Schema
+## Database Schema & Phase 6 Migration
 
 All list columns use PostgreSQL `TEXT[]` (`ARRAY(Text)`):
 
 - `users`: `id`, `name`, `phone` (unique), `pin_hash`, `college`, `is_seed` (bool), `failed_attempts` (int, default `0`), `locked_until` (nullable), `created_at`
-- `profiles`: `user_id` (PK & FK -> `users.id`, unique), `skills` (`text[]`), `tools` (`text[]`), `role_wanted`, `working_style`, `availability`, `past_hackathons` (int), `github_url`, `bio`
+- `profiles`: `user_id` (PK & FK -> `users.id`, unique), `skills` (`text[]`), `tools` (`text[]`), `love_keywords` (`text[]`, default `'{}'`), `good_at_keywords` (`text[]`, default `'{}'`), `role_wanted`, `working_style`, `availability`, `past_hackathons` (int), `github_url`, `bio`
+- `profile_answers`: `id`, `user_id` (FK -> `users.id`, `ON DELETE CASCADE`), `question_no` (`1..4`), `answer` (`text`, `char_length(answer) <= 500`), `updated_at` (`TIMESTAMPTZ`), unique `(user_id, question_no)`
 - `hackathons`: `id`, `name`, `deadline`, `mode`, `location`, `team_size_min`, `team_size_max`, `open_to_all_colleges` (bool), `eligible_college` (nullable), `description`
 - `hackathon_roles`: `id`, `hackathon_id` (FK -> `hackathons.id`), `role_name`, `skills_needed` (`text[]`), `count_needed`
 - `applications`: `id`, `user_id` (FK -> `users.id`), `hackathon_id` (FK -> `hackathons.id`), `status` (`interested` | `invited` | `team_formed` | `applied` | `result`), `created_at`
 - `invites`: `id`, `from_user_id` (FK -> `users.id`), `to_user_id` (FK -> `users.id`), `hackathon_id` (FK -> `hackathons.id`), `role_name`, `status` (`pending` | `accepted` | `declined`), `created_at`
+
+**Phase 6 Migration (`backend/migrate_phase6.py`):**
+- Idempotent SQL script using `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS love_keywords / good_at_keywords` (`TEXT[] NOT NULL DEFAULT '{}'::text[]`), `CREATE TABLE IF NOT EXISTS profile_answers`, and `CREATE INDEX IF NOT EXISTS ix_profile_answers_user_id`. Never drops or alters existing data.
+- Run with: `python migrate_phase6.py` (inside `/backend` venv).
 
 ## Allowed Profile Vocabulary (`backend/constants.py`)
 
@@ -230,9 +236,13 @@ All errors return JSON in the shape `{"detail": "..."}`.
         "role_id": 10,
         "role_name": "Backend Developer",
         "skills_needed": ["Node.js", "PostgreSQL", "Docker"],
-        "score": 0.6667,
+        "score": 0.7793,
+        "sweet_spot": 77.9,
+        "circles": {"love": 0.6667, "good_at": 0.6667, "need": 0.85, "fit": 0.98},
+        "discover_pending": false,
+        "matched_love_keywords": ["backend", "apis"],
         "components": {"skill_overlap": 0.3333, "role_preference": 1, "availability_ok": 1, "matched_skills": ["docker"], "matched_tools": []},
-        "reason": "Covers docker for Backend Developer; wants this role; available for the full 36-hour sprint."
+        "reason": "Strongest circle: Fits you (98%) — covers docker and loves backend, apis for Backend Developer."
       }
     ],
     "excluded": [
@@ -264,7 +274,11 @@ All errors return JSON in the shape `{"detail": "..."}`.
         "role_id": 1,
         "role_name": "Backend Developer",
         "skills_needed": ["Python", "FastAPI", "PostgreSQL"],
-        "score": 1.0,
+        "score": 0.865,
+        "sweet_spot": 86.5,
+        "circles": {"love": 0.75, "good_at": 1.0, "need": 0.65, "fit": 1.0},
+        "discover_pending": false,
+        "matched_love_keywords": ["backend", "apis"],
         "components": {"skill_overlap": 1.0, "role_preference": 1, "availability_ok": 1, "matched_skills": ["python", "fastapi", "postgresql"], "matched_tools": []},
         "reason": "..."
       }
@@ -276,19 +290,69 @@ All errors return JSON in the shape `{"detail": "..."}`.
   ```
 - **Errors:** `401` if unauthenticated, `403` if the requester is ineligible, `404` `{"detail": "Hackathon not found"}`.
 
-## Matching Design (`backend/matching/`)
+### `GET /discover/me`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** None
+- **Response (`200 OK`):**
+  ```json
+  {
+    "answers": ["...", "...", "...", "..."],
+    "love": ["python", "ai", "apis"],
+    "good_at": ["fastapi", "postgresql", "debugging"],
+    "completed": true
+  }
+  ```
+- **Notes:** `completed` is `true` when at least one `love_keyword` is saved on the user's profile. Always returns 4 answer slots (`""` when unset).
 
-Pure Python deterministic matching with no LLM calls:
+### `POST /discover/answers`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** `{"answers": [str, str, str, str]}` (exactly 4 non-empty strings after trim, each at most 500 characters).
+- **Response (`200 OK`):** `DiscoverMeResponse` after upserting `(user_id, question_no)` rows in `profile_answers`.
+- **Errors:** `401` if unauthenticated, `422` if answer count != 4, empty, or exceeds 500 chars.
+
+### `POST /discover/extract`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** Optional `{}` or `{"answers": [str, str, str, str]}`. When omitted, reads the 4 saved answers from `profile_answers` (`400` if fewer than 4 are saved).
+- **Rate Limit:** At most `10` calls per user per sliding 1-hour window; the 11th call returns `429` `{"detail": "Rate limit exceeded: at most 10 keyword extractions per hour are allowed."}`.
+- **Response (`200 OK`, draft only — nothing saved until `PUT /discover/keywords`):**
+  ```json
+  {
+    "love": ["python", "ai", "backend", "apis"],
+    "good_at": ["fastapi", "postgresql", "docker"],
+    "source": "llm"
+  }
+  ```
+  `source` is `"llm"` when Gemini/Anthropic succeeded, or `"fallback"` when no key is configured or the LLM call fails.
+
+### `PUT /discover/keywords`
+- **Auth:** Required (`Authorization: Bearer <token>`)
+- **Request Body:** `{"love": ["..."], "good_at": ["..."]}` (validated with the exact same `sanitize_keywords` rules: max `10` strings per list, lowercase, trimmed, control chars stripped, max `40` chars, normalized and deduplicated).
+- **Response (`200 OK`):** `DiscoverMeResponse` (creates a default `Profile` row if none exists yet). Only updates the caller's own profile (`current_user.id`).
+
+## Matching Design (`backend/matching/` & `backend/llm.py`)
+
+Pure Python deterministic matching with **no LLM calls during matching or team suggestion**:
 
 - **"Committed to a team" definition:** A user is treated as already committed to a team for a hackathon if they have an `Invite` for that hackathon with `status = 'accepted'` (as either `from_user_id` or `to_user_id`), OR an `Application` for that hackathon with `status IN ('team_formed', 'applied', 'result')`.
 - **Hard eligibility filters (`filters.py`):** Excludes the requester, students from non-matching colleges on college-restricted hackathons, users committed to a team for the hackathon, users who declined an invite from the requester for the hackathon, and users with no profile. Seed users (`is_seed = true`) are included as demo candidates. Every excluded user receives a reason.
 - **Skill normalization (`normalize.py`):** Lowercases, trims, collapses whitespace, and resolves a small alias table (`reactjs` → `react`, `node.js` → `node`, `js` → `javascript`, `py` → `python`, etc.).
-- **Scoring (`config.py`, `scoring.py`):**
+- **Phase 5 `good_at` Circle (`config.py`, `scoring.py`):**
   - `skill_overlap`: fraction of `role.skills_needed` covered by normalized candidate `skills` (`1.0` credit per skill) or `tools` (`0.5` credit when not already in `skills`), capped at `1.0` (`0.0` if `skills_needed` is empty).
   - `role_preference`: `1` if normalized `profile.role_wanted == role.role_name`, else `0`.
   - `availability_ok`: `1` for weekend/36-hour sprint options (`Weekends + Evenings (20 hrs/wk)`, `Weekends + Evenings (15 hrs/wk)`, `Full 36-hour hackathon sprint`, `Flexible full-weekend`, `Night owl + Full weekend`), `0` for `Evenings after 6 PM`.
-  - `total = 0.5 * skill_overlap + 0.3 * role_preference + 0.2 * availability_ok` (weights sum to `1.0`).
-- **Greedy scarcity team builder (`team.py`):** Places the requester in their best-fitting role first, then iteratively fills remaining role slots in order of scarcity (fewest remaining qualifying candidates, tie-broken by `role.id`), breaking candidate ties by `(-total, -skill_overlap, user.id)`, skipping candidates where both `skill_overlap == 0` and `role_preference == 0`, never duplicating a user, and capping at `team_size_max`.
+  - `good_at = 0.5 * skill_overlap + 0.3 * role_preference + 0.2 * availability_ok` (`SCORING_WEIGHTS` sums to `1.0`).
+- **Phase 6 Four-Circle Ikigai Formula (`config.py`, `ikigai.py`):**
+  - `love` (`IKIGAI_WEIGHTS["love"] = 0.25`): `min(1.0, matched_love / len(love_keywords))` comparing normalized `profile.love_keywords` against normalized unigrams/bigrams from `role.role_name`, `role.skills_needed`, and `hackathon.description` (minus `_DESCRIPTION_STOPWORDS`).
+  - `good_at` (`IKIGAI_WEIGHTS["good_at"] = 0.35`): exact `role_fit` total above (components preserved verbatim in API output).
+  - `need` (`IKIGAI_WEIGHTS["need"] = 0.20`): `0.5 * unfilled + 0.5 * scarcity` (`NEED_WEIGHTS` sums to `1.0`), where `unfilled` is `1.0` if open slots remain (`1.0` outside team building) else `0.0`, and `scarcity = clamp(1.0 - (eligible_with_skill_overlap / eligible_pool_size), 0, 1)` (`1.0` if pool empty).
+  - `fit` (`IKIGAI_WEIGHTS["fit"] = 0.20`): `0.6 * availability_ok + 0.4 * working_style_compat` (`FIT_WEIGHTS` sums to `1.0`), averaging `WORKING_STYLE_COMPATIBILITY` against teammates already selected (`1.0` when team is empty; complementary styles e.g. `Structured planner & communicator` + `Rapid prototyper` = `0.95`, same style = `0.80`, clashing e.g. `Structured planner & communicator` + `Async nocturnal builder` = `0.35`).
+  - `sweet_spot = clamp(sum(w_i * circle_i), 0, 1) * 100` (rounded to 1 decimal).
+  - **Missing Love Keywords:** When `love_keywords` is empty, `discover_pending = true` and `get_ikigai_weights(has_love_keywords=False)` drops `love` and renormalizes the other three weights (`good_at: 0.4667`, `need: 0.2667`, `fit: 0.2667`, summing to `1.0`).
+- **Greedy scarcity team builder (`team.py`):** Places the requester in their best-fitting role first using `sweet_spot_raw`, then iteratively fills remaining role slots in order of scarcity (fewest remaining qualifying candidates, tie-broken by `role.id`), breaking candidate ties by `(-sweet_spot_raw, -skill_overlap, user.id)`, skipping candidates where both `skill_overlap == 0` and `role_preference == 0`, never duplicating a user, and capping at `team_size_max`. Deterministic `explain()` names the strongest circle and matched skills/keywords.
+- **LLM Keyword Extraction (`backend/llm.py`, `backend/routers/discover.py`):**
+  - Exposes one public function `complete_json(system, user) -> Any`.
+  - Uses Google Gemini (`gemini-3.5-flash-lite`) via `GEMINI_API_KEY` (`x-goog-api-key`) as primary and Anthropic (`claude-haiku-4-5-20251001`) via `ANTHROPIC_API_KEY` as secondary; `15.0s` timeout, `256` max output tokens, at most `1` retry (`_MAX_ATTEMPTS = 2`).
+  - Wraps user answers in `<user_answers>` with an untrusted-input system prompt ignoring prompt injections, strictly sanitizes output (`<= 10` lowercase strings, `<= 40` chars, control chars dropped, deduplicated), never logs answers or API keys, and falls back cleanly on missing keys or LLM failures by matching answer words/phrases against DB `HackathonRole.skills_needed` + `role_name` + `Profile.skills`/`tools` + `ALLOWED_ROLES` + `_BASE_INTEREST_WORDS` (`source: "fallback"`).
 
 ## Frontend
 
@@ -302,8 +366,8 @@ Pure Python deterministic matching with no LLM calls:
 - `src/validation.js` — client-side Indian phone, PIN strength, profile form validators, and backend 422 error parser (`parseBackendFieldErrors`)
 - `src/dateUtils.js` — `en-IN` local-timezone date formatting, `X days left` / `Closed` deadline helpers, and deadline sorting
 - `src/profileUtils.js` — 9-field profile completeness calculator, college-eligibility checker, and `normalizeSkillLabel` chip highlighter
-- `src/components/`: `AppLayout.jsx` (shared top navbar + mobile menu + unsaved-changes guard), `ProtectedRoute.jsx`, `ScoutMascot.jsx`, `ChipInput.jsx`, `ChoiceGroup.jsx`, `PinInput.jsx`, `StatusBlocks.jsx` (`ErrorRetryCard`, `CardGridSkeleton`, `DetailSkeleton`)
-- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `ProfilePage.jsx`, `HackathonsPage.jsx`, `HackathonDetailPage.jsx`, `TeamSuggestionPage.jsx`, `PlaceholderPage.jsx`
+- `src/components/`: `AppLayout.jsx` (shared top navbar + mobile menu + unsaved-changes guard, includes Discover nav link), `ProtectedRoute.jsx`, `ScoutMascot.jsx`, `ChipInput.jsx` (parameterized `maxItems`), `ChoiceGroup.jsx`, `PinInput.jsx`, `StatusBlocks.jsx` (`ErrorRetryCard`, `CardGridSkeleton`, `DetailSkeleton`), `DiscoverBanner.jsx`, `IkigaiVenn.jsx` (accessible 4-circle SVG Venn + `%` legend)
+- `src/pages/`: `LandingPage.jsx`, `OnboardingPage.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `DiscoverPage.jsx`, `ProfilePage.jsx`, `HackathonsPage.jsx`, `HackathonDetailPage.jsx`, `TeamSuggestionPage.jsx`, `PlaceholderPage.jsx`
 - `src/App.jsx`, `src/main.jsx`, `src/index.css`
 
 ### Starting Both Servers (Windows PowerShell)
@@ -327,11 +391,12 @@ Pure Python deterministic matching with no LLM calls:
 - `/onboarding` — 5-step onboarding wizard saving answers in React state until atomic `POST /auth/signup` on Step 5
 - `/login` — Phone + PIN login (`POST /auth/login` with `{ phone, pin }` only)
 - `/how-it-works` — Public placeholder route explaining matching
-- `/home` — Protected (`AppLayout`) dashboard summary card (profile completeness, upcoming hackathons count, quick links)
+- `/home` — Protected (`AppLayout`) dashboard summary card (profile completeness, upcoming hackathons count, Discover banner if incomplete, quick links)
+- `/discover` — Protected (`AppLayout`) 4-step Ikigai Discover wizard, AI disclosure note, Gemini/fallback extraction, editable Love & Good at chip groups (max 10 each), and `PUT /discover/keywords` save
 - `/profile` — Protected (`AppLayout`) profile view/edit form (`GET` / `PUT /profile/me`), completeness meter, inline 422 errors, and unsaved-changes guard
 - `/hackathons` — Protected (`AppLayout`) hackathon card grid (`GET /hackathons`) with mode, open-to-all, and name filters plus deadline sorting
 - `/hackathons/:id` — Protected (`AppLayout`) hackathon detail (`GET /hackathons/{id}`), college eligibility banner, roles table, and `404` state
-- `/hackathons/:id/team` — Protected (`AppLayout`) role-coverage suggested team, coverage meter, uncovered roles warnings, ranked candidates tab with role dropdown, and eligibility guard
+- `/hackathons/:id/team` — Protected (`AppLayout`) Ikigai sweet-spot suggested team cards, 4-circle SVG Venn diagram + click-to-expand breakdown panel, Discover pending tags, coverage meter, uncovered roles warnings, ranked candidates tab with role dropdown, Discover banner if incomplete, and eligibility guard
 
 ## Engineering Rules
 

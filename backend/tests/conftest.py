@@ -14,7 +14,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from db import SessionLocal  # noqa: E402
 from main import app  # noqa: E402
-from models import Application, Invite, Profile, User  # noqa: E402
+from models import Application, Invite, Profile, ProfileAnswer, User  # noqa: E402
 
 TEST_PHONE_MIN = "+919999900000"
 TEST_PHONE_MAX = "+919999900099"
@@ -47,6 +47,7 @@ def _cleanup_test_users() -> None:
             )
         )
         db.execute(delete(Application).where(Application.user_id.in_(user_ids)))
+        db.execute(delete(ProfileAnswer).where(ProfileAnswer.user_id.in_(user_ids)))
         db.execute(delete(Profile).where(Profile.user_id.in_(user_ids)))
         db.execute(delete(User).where(User.id.in_(user_ids)))
         db.commit()

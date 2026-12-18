@@ -1,4 +1,4 @@
-"""Authenticated teammate eligibility, candidate ranking, and team suggestion endpoints."""
+"""Authenticated teammate eligibility, candidate ranking, and Ikigai team suggestion endpoints."""
 
 from typing import Optional
 
@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session, selectinload
 from deps import get_current_user, get_db
 from matching.config import DEFAULT_CANDIDATES_LIMIT, MAX_CANDIDATES_LIMIT
 from matching.filters import check_requester_eligibility, eligible_candidates
+from matching.ikigai import compute_role_scarcity, score_ikigai
 from matching.normalize import normalize_skill
-from matching.scoring import explain, role_fit
-from matching.team import _best_role_for_user, suggest_team
+from matching.team import best_role_for_user, suggest_team
 from models import Hackathon, HackathonRole, User
 from schemas import (
     CandidateProfileSummary,
@@ -19,6 +19,7 @@ from schemas import (
     ExcludedCandidateOut,
     FitComponents,
     HackathonCandidatesResponse,
+    IkigaiCircles,
     RankedCandidateOut,
     SuggestTeamResponse,
     TeamMemberOut,
@@ -99,7 +100,7 @@ def list_ranked_candidates(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> HackathonCandidatesResponse:
-    """Rank eligible candidates for a specific hackathon role or their best-fitting role."""
+    """Rank eligible candidates by Ikigai sweet_spot for a role or their best-fitting role."""
     hackathon = _get_hackathon_with_roles(db, hackathon_id)
     _ensure_requester_eligible(db, hackathon, current_user)
 
@@ -107,21 +108,42 @@ def list_ranked_candidates(
     target_role = _resolve_role_filter(roles, role) if role and role.strip() else None
 
     candidates, excluded = eligible_candidates(db, hackathon, current_user)
-    scored_rows: list[tuple[User, HackathonRole, dict]] = []
+    scarcity_by_role = {
+        r.id: compute_role_scarcity(r, candidates) for r in roles
+    }
+    requester_styles = (
+        [current_user.profile.working_style]
+        if current_user.profile and current_user.profile.working_style
+        else []
+    )
 
+    scored_rows: list[tuple[User, HackathonRole, dict]] = []
     if roles:
         for cand in candidates:
             if target_role is not None:
                 chosen_role = target_role
-                fit = role_fit(cand.profile, chosen_role)
+                ikigai = score_ikigai(
+                    cand,
+                    chosen_role,
+                    hackathon,
+                    role_scarcity=scarcity_by_role[chosen_role.id],
+                    unfilled=True,
+                    team_working_styles=requester_styles,
+                )
             else:
-                chosen_role, fit = _best_role_for_user(cand, roles)
-            scored_rows.append((cand, chosen_role, fit))
+                chosen_role, ikigai = best_role_for_user(
+                    cand,
+                    hackathon,
+                    roles,
+                    scarcity_by_role=scarcity_by_role,
+                    team_working_styles=requester_styles,
+                )
+            scored_rows.append((cand, chosen_role, ikigai))
 
     scored_rows.sort(
         key=lambda row: (
-            -row[2]["total"],
-            -row[2]["components"]["skill_overlap"],
+            -row[2]["sweet_spot_raw"],
+            -row[2]["good_at_components"]["skill_overlap"],
             row[0].id,
         )
     )
@@ -132,11 +154,15 @@ def list_ranked_candidates(
             role_id=chosen_role.id,
             role_name=chosen_role.role_name,
             skills_needed=list(chosen_role.skills_needed),
-            score=fit["total"],
-            components=FitComponents(**fit["components"]),
-            reason=explain(cand, chosen_role, fit["components"]),
+            score=ikigai["sweet_spot_raw"],
+            sweet_spot=ikigai["sweet_spot"],
+            circles=IkigaiCircles(**ikigai["circles"]),
+            discover_pending=ikigai["discover_pending"],
+            matched_love_keywords=ikigai["matched_love_keywords"],
+            components=FitComponents(**ikigai["good_at_components"]),
+            reason=ikigai["reason"],
         )
-        for cand, chosen_role, fit in scored_rows[:limit]
+        for cand, chosen_role, ikigai in scored_rows[:limit]
     ]
 
     excluded_out = [
@@ -163,7 +189,7 @@ def get_suggested_team(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SuggestTeamResponse:
-    """Suggest an optimal deterministic team covering this hackathon's roles."""
+    """Suggest a deterministic Ikigai sweet-spot team covering this hackathon's roles."""
     hackathon = _get_hackathon_with_roles(db, hackathon_id)
     _ensure_requester_eligible(db, hackathon, current_user)
 
@@ -186,6 +212,10 @@ def get_suggested_team(
                 role_name=member["role"].role_name,
                 skills_needed=list(member["role"].skills_needed),
                 score=member["score"],
+                sweet_spot=member["sweet_spot"],
+                circles=IkigaiCircles(**member["circles"]),
+                discover_pending=member["discover_pending"],
+                matched_love_keywords=member["matched_love_keywords"],
                 components=FitComponents(**member["components"]),
                 reason=member["reason"],
             )

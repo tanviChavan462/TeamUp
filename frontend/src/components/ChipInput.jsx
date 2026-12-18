@@ -9,6 +9,7 @@ export default function ChipInput({
   onChange,
   helperText,
   externalError,
+  maxItems = MAX_TAG_ITEMS,
 }) {
   const inputId = useId();
   const [draft, setDraft] = useState("");
@@ -27,8 +28,8 @@ export default function ChipInput({
       setDraft("");
       return;
     }
-    if (items.length >= MAX_TAG_ITEMS) {
-      setError(`You can add at most ${MAX_TAG_ITEMS} items.`);
+    if (items.length >= maxItems) {
+      setError(`You can add at most ${maxItems} items.`);
       return;
     }
 
@@ -60,7 +61,7 @@ export default function ChipInput({
           {label}
         </label>
         <span className="text-xs font-medium text-ink-muted">
-          {items.length} / {MAX_TAG_ITEMS}
+          {items.length} / {maxItems}
         </span>
       </div>
 
@@ -75,13 +76,13 @@ export default function ChipInput({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          disabled={items.length >= MAX_TAG_ITEMS}
+          disabled={items.length >= maxItems}
           className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-ink-primary placeholder:text-slate-400 focus:border-accent disabled:bg-surface-muted"
         />
         <button
           type="button"
           onClick={() => addItem(draft)}
-          disabled={!draft.trim() || items.length >= MAX_TAG_ITEMS}
+          disabled={!draft.trim() || items.length >= maxItems}
           className="shrink-0 rounded-xl bg-accent-soft px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Add

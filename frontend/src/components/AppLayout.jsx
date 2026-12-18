@@ -12,6 +12,7 @@ export function useUnsavedGuard() {
 const NAV_ITEMS = [
   { to: "/home", label: "Home" },
   { to: "/hackathons", label: "Hackathons" },
+  { to: "/discover", label: "Discover" },
   { to: "/profile", label: "Profile" },
 ];
 

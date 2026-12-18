@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth";
 import AppLayout from "./components/AppLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
+import DiscoverPage from "./pages/DiscoverPage";
 import HackathonDetailPage from "./pages/HackathonDetailPage";
 import HackathonsPage from "./pages/HackathonsPage";
 import HomePage from "./pages/HomePage";
@@ -34,6 +35,14 @@ export default function App() {
             element={
               <ProtectedLayout>
                 <HomePage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/discover"
+            element={
+              <ProtectedLayout>
+                <DiscoverPage />
               </ProtectedLayout>
             }
           />

@@ -205,7 +205,10 @@ def test_perfect_fit_candidate_ranks_first(client, db_session, temp_hackathon_fa
     cands = resp.json()["candidates"]
     assert len(cands) > 0
     assert cands[0]["user"]["id"] == perfect.id
-    assert cands[0]["score"] == 1.0
+    # Score now reflects Ikigai sweet_spot (with good_at circle preserved at 1.0).
+    assert cands[0]["circles"]["good_at"] == 1.0
+    assert 80.0 <= cands[0]["sweet_spot"] <= 100.0
+    assert cands[0]["score"] == pytest.approx(cands[0]["sweet_spot"] / 100, abs=1e-3)
 
 
 def test_college_exclusion_requester_exclusion_and_accepted_invite_exclusion(

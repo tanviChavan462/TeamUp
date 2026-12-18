@@ -2,15 +2,24 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiError, apiFetch } from "../api";
+import DiscoverBanner from "../components/DiscoverBanner";
+import IkigaiVenn from "../components/IkigaiVenn";
 import { CardGridSkeleton, DetailSkeleton, ErrorRetryCard } from "../components/StatusBlocks";
 import { normalizeSkillLabel } from "../profileUtils";
 
-function MatchScoreBar({ score }) {
-  const percent = Math.round((Number(score) || 0) * 100);
+const BREAKDOWN_ROWS = [
+  { key: "love", label: "Love", note: "Interest alignment with role & hackathon" },
+  { key: "good_at", label: "Good at", note: "Skills, tools, role match & sprint readiness" },
+  { key: "need", label: "Needed", note: "Role urgency & candidate scarcity" },
+  { key: "fit", label: "Fits you", note: "Availability & working-style synergy" },
+];
+
+function SweetSpotBar({ sweetSpot }) {
+  const percent = Math.round(Number(sweetSpot) || 0);
   return (
-    <div className="min-w-[110px]">
+    <div className="min-w-[116px]">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-ink-muted">Match</span>
+        <span className="text-xs font-medium text-ink-muted">Sweet spot</span>
         <span className="text-sm font-extrabold text-accent">{percent}%</span>
       </div>
       <div
@@ -18,7 +27,7 @@ function MatchScoreBar({ score }) {
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label={`Match score ${percent}%`}
+        aria-label={`Sweet spot ${percent}%`}
         className="mt-1 h-2 w-full overflow-hidden rounded-pill bg-surface-muted"
       >
         <div
@@ -77,12 +86,27 @@ function SkillChips({ skills, matchedSkills, matchedTools, tools }) {
   );
 }
 
-function MatchCard({ item, rank }) {
-  const { user, role_name: roleName, score, components, reason, is_requester: isRequester } = item;
+function MatchCard({ item, rank, expanded, onToggle }) {
+  const {
+    user,
+    role_name: roleName,
+    sweet_spot: sweetSpot,
+    circles,
+    discover_pending: discoverPending,
+    matched_love_keywords: matchedLoveKeywords,
+    components,
+    reason,
+    is_requester: isRequester,
+  } = item;
 
   return (
-    <article className="flex flex-col justify-between rounded-card border border-slate-200 bg-surface-card p-5 shadow-sm">
-      <div>
+    <article className="flex flex-col justify-between rounded-card border border-slate-200 bg-surface-card p-5 shadow-sm transition hover:border-accent-border">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="w-full text-left focus-visible:rounded-xl"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -97,11 +121,16 @@ function MatchCard({ item, rank }) {
                   You
                 </span>
               )}
+              {discoverPending && (
+                <span className="rounded-pill border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                  Discover pending
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-sm text-ink-secondary">{user.college}</p>
           </div>
 
-          <MatchScoreBar score={score} />
+          <SweetSpotBar sweetSpot={sweetSpot} />
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -116,6 +145,10 @@ function MatchCard({ item, rank }) {
         </div>
 
         <div className="mt-3.5">
+          <IkigaiVenn circles={circles} discoverPending={discoverPending} />
+        </div>
+
+        <div className="mt-3.5">
           <SkillChips
             skills={user.skills}
             tools={user.tools}
@@ -123,11 +156,56 @@ function MatchCard({ item, rank }) {
             matchedTools={components?.matched_tools}
           />
         </div>
-      </div>
 
-      <div className="mt-4 border-t border-slate-100 pt-3">
-        <p className="text-sm leading-relaxed text-ink-secondary">{reason}</p>
-      </div>
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <p className="text-sm leading-relaxed text-ink-secondary">{reason}</p>
+          <span className="shrink-0 text-xs font-semibold text-accent">
+            {expanded ? "Hide details ▲" : "Breakdown ▼"}
+          </span>
+        </div>
+      </button>
+
+      {expanded && (
+        <div
+          aria-label={`Ikigai breakdown for ${user.name}`}
+          className="mt-4 space-y-3 rounded-xl border border-accent-border bg-accent-soft/40 p-4 text-sm"
+        >
+          <p className="font-bold text-ink-primary">Four-circle breakdown</p>
+          <div className="space-y-2.5">
+            {BREAKDOWN_ROWS.map((row) => {
+              const isPendingLove = row.key === "love" && discoverPending;
+              const pct = Math.round((Number(circles?.[row.key]) || 0) * 100);
+              return (
+                <div key={row.key}>
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-ink-primary">
+                      {row.label}{" "}
+                      <span className="font-normal text-ink-muted">— {row.note}</span>
+                    </span>
+                    <span className="font-bold text-ink-primary">
+                      {isPendingLove ? "Pending" : `${pct}%`}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-pill bg-white">
+                    <div
+                      className="h-full rounded-pill bg-accent"
+                      style={{ width: `${isPendingLove ? 0 : pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {matchedLoveKeywords?.length > 0 && (
+            <p className="text-xs text-ink-secondary">
+              <span className="font-semibold text-ink-primary">Matched love keywords: </span>
+              {matchedLoveKeywords.join(", ")}
+            </p>
+          )}
+          <p className="text-xs leading-relaxed text-ink-secondary">{reason}</p>
+        </div>
+      )}
     </article>
   );
 }
@@ -137,12 +215,14 @@ export default function TeamSuggestionPage() {
   const roleSelectId = useId();
 
   const [activeTab, setActiveTab] = useState("team");
+  const [expandedKey, setExpandedKey] = useState(null);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [initialError, setInitialError] = useState("");
   const [hackathon, setHackathon] = useState(null);
   const [eligibility, setEligibility] = useState(null);
   const [teamData, setTeamData] = useState(null);
+  const [discoverCompleted, setDiscoverCompleted] = useState(true);
 
   const [selectedRole, setSelectedRole] = useState("");
   const [candidatesLoading, setCandidatesLoading] = useState(false);
@@ -154,12 +234,14 @@ export default function TeamSuggestionPage() {
     setNotFound(false);
     setInitialError("");
     try {
-      const [hackDetail, eligResult] = await Promise.all([
+      const [hackDetail, eligResult, discoverResult] = await Promise.all([
         apiFetch(`/hackathons/${encodeURIComponent(id)}`),
         apiFetch(`/hackathons/${encodeURIComponent(id)}/eligibility`, { auth: true }),
+        apiFetch("/discover/me", { auth: true }),
       ]);
       setHackathon(hackDetail);
       setEligibility(eligResult);
+      setDiscoverCompleted(Boolean(discoverResult?.completed));
 
       if (eligResult.eligible) {
         const suggested = await apiFetch(`/hackathons/${encodeURIComponent(id)}/suggest-team`, {
@@ -253,10 +335,12 @@ export default function TeamSuggestionPage() {
         </Link>
       </div>
 
+      {!discoverCompleted && <DiscoverBanner compact />}
+
       {/* Header */}
       <section className="rounded-card border border-slate-200 bg-surface-card p-6 shadow-sm">
         <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-          Role-coverage matching
+          Ikigai sweet-spot matching
         </p>
         <h1 className="mt-1 text-2xl font-extrabold text-ink-primary sm:text-3xl">
           {hackathon.name}
@@ -365,14 +449,26 @@ export default function TeamSuggestionPage() {
                 </div>
               ) : (
                 <section className="space-y-3">
-                  <h2 className="text-lg font-bold text-ink-primary">Suggested team</h2>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="text-lg font-bold text-ink-primary">Suggested team</h2>
+                    <span className="text-xs text-ink-muted">
+                      Click any card to see the four-circle breakdown
+                    </span>
+                  </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    {teamData.members.map((member) => (
-                      <MatchCard
-                        key={`${member.user.id}-${member.role_id}`}
-                        item={member}
-                      />
-                    ))}
+                    {teamData.members.map((member) => {
+                      const cardKey = `team-${member.user.id}-${member.role_id}`;
+                      return (
+                        <MatchCard
+                          key={cardKey}
+                          item={member}
+                          expanded={expandedKey === cardKey}
+                          onToggle={() =>
+                            setExpandedKey((prev) => (prev === cardKey ? null : cardKey))
+                          }
+                        />
+                      );
+                    })}
                   </div>
                 </section>
               )}
@@ -395,7 +491,10 @@ export default function TeamSuggestionPage() {
                         </div>
                         <p className="mt-1.5 text-sm font-medium text-amber-900">{gap.reason}</p>
                         {gap.skills_needed?.length > 0 && (
-                          <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={`Needed skills for ${gap.role_name}`}>
+                          <ul
+                            className="mt-3 flex flex-wrap gap-1.5"
+                            aria-label={`Needed skills for ${gap.role_name}`}
+                          >
                             {gap.skills_needed.map((skill) => (
                               <li
                                 key={skill}
@@ -468,13 +567,20 @@ export default function TeamSuggestionPage() {
                     </div>
                   ) : (
                     <div className="grid gap-4 sm:grid-cols-2">
-                      {candidatesData.candidates.map((cand, idx) => (
-                        <MatchCard
-                          key={`${cand.user.id}-${cand.role_id}`}
-                          item={cand}
-                          rank={idx + 1}
-                        />
-                      ))}
+                      {candidatesData.candidates.map((cand, idx) => {
+                        const cardKey = `cand-${cand.user.id}-${cand.role_id}`;
+                        return (
+                          <MatchCard
+                            key={cardKey}
+                            item={cand}
+                            rank={idx + 1}
+                            expanded={expandedKey === cardKey}
+                            onToggle={() =>
+                              setExpandedKey((prev) => (prev === cardKey ? null : cardKey))
+                            }
+                          />
+                        );
+                      })}
                     </div>
                   )}
 

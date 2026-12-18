@@ -69,8 +69,33 @@ class Profile(Base):
     )
     github_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     bio: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    love_keywords: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'::text[]")
+    )
+    good_at_keywords: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'::text[]")
+    )
 
     user: Mapped["User"] = relationship(back_populates="profile")
+
+
+class ProfileAnswer(Base):
+    __tablename__ = "profile_answers"
+    __table_args__ = (
+        UniqueConstraint("user_id", "question_no", name="uq_profile_answers_user_question"),
+        CheckConstraint("question_no >= 1 AND question_no <= 4", name="ck_profile_answers_qno"),
+        CheckConstraint("char_length(answer) <= 500", name="ck_profile_answers_len"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
 
 
 class Hackathon(Base):

@@ -81,16 +81,33 @@ def role_fit(profile: Profile | None, role: HackathonRole) -> dict[str, Any]:
 
 
 def explain(
-    candidate: User | Profile,
+    candidate: User | Profile | None,
     role: HackathonRole,
     components: dict[str, Any],
+    *,
+    circles: dict[str, float] | None = None,
+    matched_love: list[str] | None = None,
+    discover_pending: bool = False,
 ) -> str:
-    """Build one short, deterministic sentence explaining a candidate's fit for a role."""
+    """Build one short, deterministic sentence naming the strongest circle and matched skills or keywords."""
     profile = getattr(candidate, "profile", candidate)
     matched_skills = list(components.get("matched_skills") or [])
     matched_tools = list(components.get("matched_tools") or [])
     role_preference = int(components.get("role_preference") or 0)
     availability_ok = int(components.get("availability_ok") or 0)
+
+    if circles is not None:
+        return _explain_ikigai(
+            profile=profile,
+            role=role,
+            circles=circles,
+            matched_skills=matched_skills,
+            matched_tools=matched_tools,
+            matched_love=list(matched_love or []),
+            role_preference=role_preference,
+            availability_ok=availability_ok,
+            discover_pending=discover_pending,
+        )
 
     clauses: list[str] = []
     if matched_skills:
@@ -114,3 +131,48 @@ def explain(
         clauses.append(phrase)
 
     return "; ".join(clauses) + "."
+
+
+def _explain_ikigai(
+    *,
+    profile: Profile | None,
+    role: HackathonRole,
+    circles: dict[str, float],
+    matched_skills: list[str],
+    matched_tools: list[str],
+    matched_love: list[str],
+    role_preference: int,
+    availability_ok: int,
+    discover_pending: bool,
+) -> str:
+    labels = {
+        "love": "Love",
+        "good_at": "Good at",
+        "need": "Needed",
+        "fit": "Fits you",
+    }
+    order = ("good_at", "love", "need", "fit") if discover_pending else ("love", "good_at", "need", "fit")
+    candidates = [k for k in order if not (discover_pending and k == "love")]
+    strongest = max(candidates, key=lambda name: (circles.get(name, 0.0), -order.index(name)))
+    strongest_label = labels[strongest]
+
+    evidence_parts: list[str] = []
+    if matched_skills:
+        evidence_parts.append(f"covers {_format_list_phrase(matched_skills)}")
+    elif matched_tools:
+        evidence_parts.append(f"uses {_format_list_phrase(matched_tools)}")
+
+    if matched_love:
+        evidence_parts.append(f"loves {_format_list_phrase(matched_love)}")
+
+    if role_preference == 1:
+        evidence_parts.append("wants this role")
+    elif not evidence_parts:
+        evidence_parts.append("supports this role")
+
+    availability_str = getattr(profile, "availability", "") or ""
+    if strongest == "fit" and availability_ok == 1:
+        phrase = AVAILABILITY_REASON_PHRASES.get(availability_str, "free on weekends")
+        evidence_parts.append(phrase)
+
+    return f"Strongest in {strongest_label} for {role.role_name}: {', '.join(evidence_parts)}."
